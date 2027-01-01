@@ -1,0 +1,1250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Boggle Trace</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: rgba(19, 29, 49, 0.92);
+      --card-border: rgba(148, 163, 184, 0.16);
+      --tile: linear-gradient(160deg, #1e2d47 0%, #142033 100%);
+      --tile-active: linear-gradient(160deg, #14b8a6 0%, #0d9488 100%);
+      --tile-found: linear-gradient(160deg, #0ea5e9 0%, #0284c7 100%);
+      --accent: #14b8a6;
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      box-sizing: border-box;
+    }
+
+    input {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    html, body {
+      height: 100dvh;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 0%, #132238 0%, var(--bg) 65%);
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    }
+
+    .app-shell {
+      height: 100dvh;
+      max-width: 520px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: max(8px, env(safe-area-inset-top)) 10px max(8px, env(safe-area-inset-bottom));
+    }
+
+    .hud-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 6px 10px;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    .board-stage {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      padding: 2px 0;
+    }
+
+    .board-wrap {
+      position: relative;
+      width: min(100%, 52dvh);
+      aspect-ratio: 1 / 1;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 16px;
+      padding: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      touch-action: none;
+    }
+
+    .board-grid {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: grid;
+      gap: 6px;
+      touch-action: none;
+    }
+
+    .tile {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--tile);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: #f8fafc;
+      box-shadow: 0 3px 0 rgba(2, 6, 23, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
+      cursor: pointer;
+    }
+
+    .tile.active {
+      background: var(--tile-active);
+      border-color: #5eead4;
+      color: #042f2e;
+      transform: scale(0.94);
+      box-shadow: 0 0 16px rgba(20, 184, 166, 0.55);
+    }
+
+    .tile.highlight {
+      background: var(--tile-found);
+      border-color: #7dd3fc;
+      color: #082f49;
+      transform: scale(0.96);
+      box-shadow: 0 0 18px rgba(14, 165, 233, 0.6);
+    }
+
+    .path-svg {
+      position: absolute;
+      inset: 8px;
+      width: calc(100% - 16px);
+      height: calc(100% - 16px);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .action-bar {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .action-bar button {
+      height: 44px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+
+    .action-bar button:active {
+      transform: scale(0.97);
+    }
+
+    .size-btn {
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-weight: 700;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .size-btn.selected {
+      background: #14b8a6;
+      color: #042f2e;
+    }
+
+    .size-btn:not(.selected) {
+      background: rgba(30, 41, 59, 0.8);
+      color: #cbd5e1;
+    }
+
+    .feedback-pop {
+      animation: popFade 0.2s ease;
+    }
+
+    @keyframes popFade {
+      0% { transform: scale(0.96); opacity: 0.6; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 440px;
+      max-height: 88dvh;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .scroll-list {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      user-select: text;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Row 1: Compact Brand + Score + Timer + Mute -->
+    <header class="hud-card flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-7 h-7 rounded-lg bg-teal-500 text-slate-950 grid place-items-center font-black text-sm shrink-0">B</span>
+        <span class="font-bold text-base tracking-tight truncate">Boggle Trace</span>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="text-right leading-tight">
+          <div class="text-[10px] font-semibold tracking-wider text-slate-400">SCORE</div>
+          <div id="scoreDisplay" class="text-sm font-extrabold text-teal-400 tabular-nums">0</div>
+        </div>
+        <div class="text-right leading-tight">
+          <div class="text-[10px] font-semibold tracking-wider text-slate-400">TIME</div>
+          <div id="timerDisplay" class="text-sm font-extrabold text-slate-100 tabular-nums">3:00</div>
+        </div>
+        <button id="muteBtn" class="w-8 h-8 rounded-lg bg-slate-800/80 border border-slate-700/60 grid place-items-center text-sm" aria-label="Toggle sound">🔊</button>
+      </div>
+    </header>
+
+    <!-- Row 2: Grid Size Selector + Dictionary Status/Upgrade -->
+    <div class="hud-card flex items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="size4Btn" class="size-btn selected" data-size="4">4×4</button>
+        <button id="size5Btn" class="size-btn" data-size="5">5×5</button>
+      </div>
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="dictStatus" class="flex items-center gap-1.5 text-slate-300 truncate">
+          <span id="dictDot" class="w-2 h-2 rounded-full bg-teal-400 shrink-0"></span>
+          <span id="dictLabel" class="truncate">Built-in</span>
+        </span>
+        <button id="upgradeDictBtn" class="px-2.5 py-1 rounded-lg bg-teal-500/15 text-teal-300 border border-teal-400/40 font-semibold shrink-0 active:scale-95 transition">172k Dict</button>
+      </div>
+    </div>
+
+    <!-- Row 3: Compact Seed # Input + Load + Copy -->
+    <div class="hud-card flex items-center justify-between gap-2 text-xs py-1">
+      <span class="text-slate-400 font-semibold shrink-0">Seed #</span>
+      <input
+        id="seedInput"
+        type="text"
+        inputmode="numeric"
+        maxlength="12"
+        placeholder="e.g. 40482910"
+        aria-label="Board seed number"
+        class="flex-1 min-w-0 bg-slate-950/70 border border-slate-700/80 rounded-lg px-2 py-1 text-slate-100 font-bold tracking-wider tabular-nums text-xs focus:outline-none focus:border-teal-400"
+      />
+      <button id="loadSeedBtn" class="px-2.5 py-1 rounded-lg bg-teal-500/20 text-teal-300 border border-teal-400/40 font-bold shrink-0 active:scale-95 transition">Go</button>
+      <button id="copySeedBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 font-semibold shrink-0 active:scale-95 transition">Copy</button>
+    </div>
+
+        <!-- Optional Challenge / Compare Banner (shown when opened via shared link) -->
+    <div id="challengeBanner" class="hidden hud-card flex items-center justify-between gap-2 text-xs py-1.5 border-sky-500/40 bg-sky-950/50">
+      <div class="min-w-0 truncate">
+        <span class="font-bold text-sky-300" id="challengeText">Challenge loaded</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="viewChallengeBtn" class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-400/40 font-semibold">Compare</button>
+        <button id="dismissChallengeBtn" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white">✕</button>
+      </div>
+    </div>
+
+    <!-- Row 4: Live Word Readout -->
+    <div class="hud-card flex items-center justify-between gap-2 py-1.5">
+      <div id="wordReadout" class="text-sm font-bold tracking-wide text-slate-300 truncate">Trace a word...</div>
+      <div id="foundCountBadge" class="text-xs font-semibold text-slate-400 shrink-0 tabular-nums">0 found</div>
+    </div>
+
+    <!-- Row 5: Board Stage -->
+    <main class="board-stage">
+      <div id="boardWrap" class="board-wrap">
+        <svg id="pathSvg" class="path-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <polyline id="pathLine" fill="none" stroke="rgba(45, 212, 191, 0.85)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points=""></polyline>
+        </svg>
+        <div id="boardGrid" class="board-grid"></div>
+      </div>
+      <button id="reopenResultsBtn" class="hidden absolute top-2 right-2 z-20 px-3 py-1.5 rounded-full bg-sky-500 text-slate-950 font-bold text-xs shadow-lg">
+        Show Top 10
+      </button>
+    </main>
+
+    <!-- Row 6: Always-Visible Bottom Action Bar -->
+    <footer class="action-bar">
+      <button id="primaryBtn" class="bg-teal-400 text-slate-950 shadow-lg shadow-teal-500/20">Play Now</button>
+      <button id="endBtn" class="px-5 bg-slate-800 text-slate-200 border border-slate-700/80">End</button>
+    </footer>
+  </div>
+
+  <!-- End-of-Game Top 10 Popup Modal -->
+  <div id="resultsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-white leading-tight">Round Complete</h2>
+          <p id="modalSubtitle" class="text-xs text-slate-400 mt-0.5">Tap any word below to see it on the board</p>
+        </div>
+        <button id="closeModalBtn" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 font-bold text-sm">✕</button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 p-3 bg-slate-950/50 border-b border-slate-800 text-center">
+        <div>
+          <div class="text-[10px] font-semibold tracking-wider text-slate-400">SCORE</div>
+          <div id="modalScore" class="text-lg font-black text-teal-400 tabular-nums">0</div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold tracking-wider text-slate-400">FOUND</div>
+          <div id="modalFound" class="text-lg font-black text-white tabular-nums">0</div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold tracking-wider text-slate-400">POSSIBLE</div>
+          <div id="modalTotal" class="text-lg font-black text-sky-400 tabular-nums">0</div>
+        </div>
+      </div>
+
+      <div class="px-4 py-2 flex items-center justify-between border-b border-slate-800/80 text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="font-bold text-slate-200 uppercase tracking-wider">Top 10</span>
+          <span id="modalSeedLabel" class="text-slate-400 font-semibold tabular-nums truncate">Seed #000000</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="modalShareLinkBtn" class="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 font-semibold">Share Link</button>
+          <button id="modalCopySeedBtn" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 font-semibold">Copy Seed</button>
+          <button id="modalDictToggle" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-teal-300 font-semibold">Dict: Quick</button>
+        </div>
+      </div>
+
+      <div id="comparePanel" class="hidden px-4 py-2 bg-sky-950/40 border-b border-slate-800 text-xs">
+        <div class="flex items-center justify-between font-bold">
+          <span class="text-sky-300" id="compareTitle">Opponent vs You</span>
+          <span id="compareScores" class="tabular-nums text-slate-200"></span>
+        </div>
+        <div id="compareMeta" class="text-[11px] text-slate-400 mt-0.5"></div>
+      </div>
+
+      <div id="topWordsList" class="scroll-list p-3 flex flex-col gap-1.5 flex-1"></div>
+
+      <div class="p-3 border-t border-slate-800 flex items-center gap-2">
+        <div class="flex gap-1 shrink-0">
+          <button id="modalSize4Btn" class="size-btn selected text-xs">4×4</button>
+          <button id="modalSize5Btn" class="size-btn text-xs">5×5</button>
+        </div>
+        <button id="modalPlayAgainBtn" class="flex-1 h-10 rounded-xl bg-teal-400 text-slate-950 font-extrabold text-sm">Play Again</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const DICE_4 = [
+        "AAEEGN", "ABBJOO", "ACHOPS", "AFFKPS",
+        "AOOTTW", "CIMOTU", "DEILRX", "DELRVY",
+        "DISTTY", "EEGHNW", "EEINSU", "EHRTVW",
+        "EIOSST", "ELRTTY", "HIMNUQ", "HLNNRZ"
+      ];
+      const DICE_5 = [
+        "AAAFRS", "AAEEEE", "AAFIRS", "ADENNN", "AEEEEM",
+        "AEEGMU", "AEGMNN", "AFIRSY", "BJKQXZ", "CCNSTW",
+        "CEIILT", "CEILPT", "CEIPST", "DHHNOT", "DHHLOR",
+        "DHLNOR", "DDLNOR", "EIIITT", "EMOTTT", "ENSSSU",
+        "FIPRSY", "GORRVW", "HIPRRY", "NOOTUW", "OOOTTU"
+      ];
+
+      // Seeded PRNG (mulberry32) so the same Seed # + grid size always builds the same board
+      function createRng(seed) {
+        let a = seed >>> 0;
+        return function() {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const BUILTIN_WORDS_RAW = (
+        "ACE ACT ADD AGE AGO AID AIM AIR ALE ALL AND ANT ANY APE ARC ARE ARK ARM ART ASH ASK ATE AWE AXE " +
+        "BAD BAG BAN BAR BAT BAY BED BEE BEG BET BID BIG BIN BIT BOA BOG BOO BOW BOX BOY BUD BUG BUN BUS BUT BUY BYE " +
+        "CAB CAN CAP CAR CAT CAW COB COD COG CON COP COT COW COY CRY CUB CUD CUP CUR CUT " +
+        "DAD DAM DAY DEN DEW DID DIE DIG DIM DIN DIP DOC DOE DOG DON DOT DRY DUB DUD DUE DUG DYE " +
+        "EAR EAT EEL EGG EGO ELF ELK ELM END ERA ERE ERR EVE EWE EYE " +
+        "FAD FAN FAR FAT FAX FED FEE FEN FEW FIB FIG FIN FIR FIT FIX FLU FLY FOB FOE FOG FOP FOR FOX FRY FUN FUR " +
+        "GAB GAG GAP GAS GAY GEL GEM GET GIG GIN GNU GOB GOD GOO GOT GUM GUN GUT GUY GYM " +
+        "HAD HAG HAM HAS HAT HAW HAY HEM HEN HER HEW HEX HEY HID HIM HIP HIS HIT HOB HOD HOE HOG HOP HOT HOW HUB HUE HUG HUM HUT " +
+        "ICE ICY ILL IMP INK INN ION IRE IRK IVY " +
+        "JAB JAG JAM JAR JAW JAY JET JIG JOB JOG JOT JOY JUG JUT " +
+        "KEG KEN KEY KID KIN KIT " +
+        "LAB LAC LAD LAG LAP LAW LAX LAY LED LEG LET LID LIE LIP LIT LOB LOG LOP LOT LOW LUG " +
+        "MAD MAN MAP MAR MAT MAW MAY MEN MET MEW MID MIX MOB MOD MOM MOP MOW MUD MUG MUM " +
+        "NAB NAG NAP NAY NET NEW NIB NIL NIP NIT NOD NOR NOT NOW NUB NUN NUT " +
+        "OAK OAR OAT ODD ODE OFF OFT OIL OLD ONE OPT ORB ORE OUR OUT OWE OWL OWN " +
+        "PAD PAL PAN PAP PAR PAT PAW PAY PEA PEG PEN PEP PER PET PEW PIE PIG PIN PIT PLY POD POP POT POW PRO PRY PUB PUG PUN PUP PUS PUT " +
+        "QUO " +
+        "RAG RAM RAN RAP RAT RAW RAY RED REF REP RIB RID RIG RIM RIP ROB ROD ROE ROT ROW RUB RUE RUG RUM RUN RUT RYE " +
+        "SAC SAD SAG SAP SAT SAW SAY SEA SEE SET SEW SHE SHY SIN SIP SIR SIT SIX SKI SKY SLY SOB SOD SON SOP SOT SOW SOY SPA SPY SUB SUE SUM SUN SUP " +
+        "TAB TAD TAG TAN TAP TAR TAT TAW TAX TEA TEE TEN THE THY TIC TIE TIN TIP TOE TON TOO TOP TOT TOW TOY TRY TUB TUG TUN TWO " +
+        "URN USE VAN VAT VET VEX VIA VIE VOW " +
+        "WAD WAG WAN WAR WAS WAX WAY WEB WED WEE WET WHO WHY WIG WIN WIT WOE WOK WON WOO WOW WRY " +
+        "YAK YAM YAP YAW YEA YEP YES YET YEW YIN YOU ZAP ZIG ZIP ZIT ZOO " +
+        "ABLE ACID ACRE AGED AIDE ALSO AREA ARMY AUNT AUTO AWAY " +
+        "BABY BACK BADE BAIL BAIT BAKE BALD BALE BALL BALM BAND BANE BANG BANK BARD BARE BARK BARN BASE BASH BASK BASS BATE BATH BAWL BEAD BEAK BEAM BEAN BEAR BEAT BEEK BEER BEET BELL BELT BEND BENT BERG BEST BIDE BIKE BILE BILL BIND BIRD BITE BLAB BLED BLEW BLOB BLOC BLOT BLOW BLUE BLUR BOAR BOAT BODE BODY BOIL BOLD BOLL BOLT BOMB BOND BONE BONY BOOK BOOM BOON BOOR BOOT BORE BORN BOSS BOTH BOUT BOWL BRAG BRAN BRAT BRAY BRED BREW BRIM BROW BUCK BUFF BULB BULK BULL BUMP BUNK BUNT BUOY BURN BURP BURR BURY BUSH BUST BUSY BUZZ " +
+        "CAFE CAGE CAKE CALF CALL CALM CAME CAMP CANE CANT CAPE CARD CARE CARP CART CASE CASH CASK CAST CAVE CELL CENT CHAP CHAR CHAT CHEF CHEW CHIN CHIP CHOP CHUG CHUM CITE CITY CLAD CLAM CLAN CLAP CLAW CLAY CLEF CLIP CLOD CLOG CLOT CLUB CLUE COAL COAT COAX COCK CODE COIL COIN COKE COLD COLT COMA COMB COME CONE CONK COOK COOL COON COOP COOT COPE COPY CORD CORE CORK CORN COST COSY COVE COWL CRAB CRAG CRAM CRAW CRIB CROP CROW CRUD CRUX CUBE CUFF CULL CULT CURB CURD CURE CURL CUTE " +
+        "DADE DAME DAMP DARE DARK DARN DART DASH DATA DATE DAUB DAWN DAZE DEAD DEAF DEAL DEAN DEAR DEBT DECK DEED DEEM DEEP DEER DEFT DEFY DELI DELL DEMO DENS DENT DENY DESK DEWY DIAL DICE DIED DIET DILL DIME DINE DING DINT DIRE DIRT DISC DISH DISK DIVE DOCK DODO DOER DOES DOFF DOLE DOLL DOLT DOME DONE DOOM DOOR DOPE DORM DOSE DOTE DOZE DRAB DRAG DRAM DRAW DREW DRIP DROP DRUB DRUG DRUM DUAL DUBS DUCK DUCT DUDE DUEL DUET DUKE DULL DULY DUMB DUMP DUNE DUNG DUNK DUPE DUSK DUST DUTY DYED " +
+        "EACH EARL EARN EASE EAST EASY EATS EAVE ECHO EDGY EDIT EELS EGGS ELMS ELSE EMIT ENVY EPIC ERES ERGO ETCH EVEN EVER EVIL EXAM EXEC EXIT EXON EYED EYES " +
+        "FACE FACT FADE FAIL FAIR FAKE FALL FAME FANG FARE FARM FAST FATE FAUN FAWN FAZE FEAR FEAT FEED FEEL FEET FELL FELT FEND FERN FEST FEUD FIAT FIEF FIFE FIGS FILE FILL FILM FIND FINE FINK FIRE FIRM FISH FIST FIVE FIZZ FLAB FLAG FLAK FLAP FLAT FLAW FLAX FLAY FLEA FLED FLEE FLEW FLEX FLIP FLIT FLOE FLOG FLOP FLOW FLUB FLUE FOAL FOAM FOES FOGY FOIL FOLD FOLK FOND FONT FOOD FOOL FOOT FORD FORE FORK FORM FORT FOUL FOUR FOWL FRAY FREE FRET FROG FROM FUEL FULL FUME FUND FUNK FURL FURY FUSE FUSS FUZZ " +
+        "GABLE GADS GAGA GAGE GAIN GAIT GALA GALE GALL GAME GANG GAPE GARB GASH GASP GATE GAVE GAWK GAYS GAZE GEAR GEEK GELS GEMS GENE GENT GERM GETS GIBE GIDDY GIFT GILD GILL GILT GIRD GIRL GIRT GIST GIVE GLAD GLEN GLIB GLOW GLUE GLUM GLUT GNAT GNAW GOAL GOAT GOES GOLD GOLF GONE GONG GOOD GOOF GORE GORY GOSH GOUT GOWN GRAB GRAD GRAM GRAY GREW GREY GRID GRIM GRIN GRIP GRIT GROG GROW GRUB GULF GULL GULP GUMS GUNS GURU GUSH GUST GUTS GUYS GYMS GYRO " +
+        "HACK HAIL HAIR HAKE HALE HALF HALL HALO HALT HAMS HAND HANG HANK HARD HARE HARK HARM HARP HART HASH HASP HASTE HATS HATE HAUL HAVE HAWK HAZE HAZY HEAD HEAL HEAP HEAR HEAT HEED HEEL HEFT HEIR HELD HELL HELM HELP HEMP HENS HERB HERD HERE HERO HEWN HICK HIDE HIGH HIKE HILL HILT HIND HINT HIRE HISS HIVE HOAR HOAX HOCK HOLD HOLE HOLY HOME HONE HONK HOOD HOOF HOOK HOOP HOOT HOPE HORN HOSE HOST HOUR HOVE HOWL HUES HUFF HUGE HULK HULL HUMP HUMS HUNG HUNK HUNT HURL HURT HUSH HUSK HYMN " +
+        "IBIS ICED IDEA IDLE IDLY IDOL IFFY INCH INFO INKS INNS INTO IONS IRON ISLE ITCH ITEM " +
+        "JACK JADE JAIL JAMB JAMS JAPE JARS JAWS JAYS JAZZ JEEP JEER JELL JERK JEST JETS JIBE JIGS JILT JINX JIVE JOBS JOCK JOGS JOHN JOIN JOKE JOLT JOSH JOTS JOWL JOYS JUDO JUGS JULY JUMP JUNE JUNK JURY JUST JUTE " +
+        "KALE KEEL KEEN KEEP KEGS KELP KEPT KEYS KICK KIDS KILL KILN KILT KIND KING KINK KINS KISS KITE KITS KNEE KNEW KNIT KNOB KNOT KNOW " +
+        "LACE LACK LACY LADE LADS LADY LAGS LAID LAIR LAKE LAMA LAMB LAME LAMP LAND LANE LANK LAPS LARD LARK LASH LASS LAST LATE LATH LAUD LAVA LAWN LAWS LAYS LAZE LAZY LEAD LEAF LEAK LEAN LEAP LEAS LEER LEFT LEGS LEND LENS LENT LESS LEST LEVY LIAR LICE LICK LIDS LIED LIEF LIEN LIES LIEU LIFE LIFT LIKE LILT LILY LIMB LIME LIMP LINE LINK LINT LION LIPS LISP LIST LITE LIVE LOAD LOAF LOAM LOAN LOBE LOBS LOCK LODE LOFT LOGS LOOM LOON LOOP LOOT LOPE LOPS LORD LORE LOSE LOSS LOST LOTS LOUD LOUT LOVE LOWS LUCK LUGE LULL LUMP LUNG LURE LURK LUSH LUST LUTE LYRE " +
+        "MACE MADE MAGI MAID MAIL MAIM MAIN MAKE MALE MALL MALT MAMA MANE MANS MANY MAPS MARE MARK MARS MART MASH MASK MASS MAST MATE MATH MATS MATT MAUL MAWS MAYS MAZE MEAD MEAL MEAN MEAT MEEK MEET MELD MELT MEMO MEND MENU MEOW MERE MESH MESS MICE MILD MILE MILK MILL MILT MIME MIND MINE MINK MINT MINX MIRE MISS MIST MITE MITT MOAN MOAT MOBS MOCK MODE MODS MOLD MOLE MOLT MONK MOOD MOON MOOR MOOT MOPE MORE MORN MOSS MOST MOTE MOTH MOVE MUCH MUCK MUDS MUFF MUGS MULE MULL MUMS MURK MUSE MUSH MUSK MUST MUTE MUTT MYTH " +
+        "NABS NAGS NAIL NAME NAPE NAPS NARC NARY NAVE NAVY NEAP NEAR NEAT NECK NEED NEON NERD NEST NETS NEWS NEWT NEXT NIBS NICE NICK NIGH NINE NIPS NITS NODE NODS NOEL NOES NONE NOOK NOON NORM NOSE NOSY NOTE NOUN NOVA NUDE NUBS NUKE NULL NUMB NUTS " +
+        "OAKS OARS OATH OATS OBEY OBOE ODDS ODES ODOR OGRE OILS OILY OINK OKAY OKRA OLDS OMEN OMIT ONCE ONES ONLY ONTO ONUS OOZE OPAL OPEN OPUS ORAL ORBS ORCA ORES ORGY OUCH OURS OUST OUTS OVAL OVEN OVER OWED OWES OWLS OWNS OXEN " +
+        "PACE PACK PACT PADS PAGE PAID PAIL PAIN PAIR PALE PALL PALM PALS PANE PANG PANS PANT PAPA PARE PARK PART PASS PAST PATE PATH PATS PAVE PAWL PAWN PAWS PAYS PEAK PEAL PEAR PEAS PEAT PECK PEEK PEEL PEEP PEER PEGS PELT PEND PENS PENT PEON PEPS PERK PERM PERT PESO PEST PETS PEWS PIES PIGS PIKE PILE PILL PIMP PINE PING PINK PINS PINT PIPE PITH PITS PITY PLAN PLAY PLEA PLOD PLOP PLOT PLOW PLOY PLUG PLUM PLUS POCK PODS POEM POET POKE POLE POLL POLO POLY POMP POND PONE PONY POOF POOL POOP POOR POPE POPS PORE PORK PORN PORT POSE POSH POST POSY POTS POUR POUT PRAM PRAY PREP PREY PRIG PRIM PROD PROM PROP PROS PROW PUBS PUCK PUFF PUGS PUKE PULL PULP PUMA PUMP PUNK PUNS PUNT PUNY PUPS PURE PURL PURR PUSH PUSS PUTS PUTT " +
+        "QUAD QUAY QUID QUIP QUIT QUIZ " +
+        "RACE RACK RACY RAFT RAGA RAGE RAGS RAID RAIL RAIN RAKE RAMP RAMS RANG RANK RANT RAPS RAPT RARE RASH RASP RATE RATS RAVE RAYS RAZE READ REAL REAM REAP REAR REDO REED REEF REEK REEL REFS REIN RELY REND RENT REPS REST RIBS RICE RICH RICK RIDE RIDS RIFE RIFF RIFT RIGA RIMS RIND RING RINK RIOT RIPE RIPS RISE RISK RITE RIVE ROAD ROAM ROAN ROAR ROBE ROBS ROCK RODE RODS ROLE ROLL ROMP ROOD ROOF ROOK ROOM ROOT ROPE ROSE ROSY ROTE ROTS ROUT ROVE ROWS RUBE RUBS RUBY RUDE RUED RUES RUFF RUGS RUIN RULE RUMP RUMS RUNG RUNS RUNT RUSE RUSH RUSK RUST RUTS " +
+        "SACK SACS SAFE SAGA SAGE SAGS SAID SAIL SAKE SALE SALT SAME SAND SANE SANG SANK SANS SAPS SARI SASH SATE SAVE SAWS SAYS SCAB SCAM SCAN SCAR SCAT SCOT SCUD SCUM SEAL SEAM SEAR SEAS SEAT SECT SEED SEEK SEEM SEEN SEEP SEER SEES SELF SELL SEMI SEND SENT SERF SERE SETS SEWN SEXY SHAD SHAG SHAH SHAM SHED SHIN SHIP SHIV SHOD SHOE SHOP SHOT SHOW SHUN SHUT SICK SIDE SIFT SIGH SIGN SILK SILL SILO SILT SINE SING SINK SINS SIPS SIRE SIRS SITE SITS SIZE SKEW SKID SKIM SKIN SKIP SKIS SKIT SLAB SLAG SLAM SLAP SLAT SLAY SLED SLEW SLID SLIM SLIP SLIT SLOB SLOP SLOT SLOW SLUG SLUM SLUR SMOG SMUG SMUT SNAG SNAP SNIP SNOB SNOT SNOW SNUB SNUG SOAK SOAP SOAR SOBS SOCK SODA SODS SOFA SOFT SOIL SOLD SOLE SOLO SOME SONG SONS SOON SOOT SOPE SOPS SORE SORT SOUL SOUP SOUR SOWN SOWS SOYS SPAM SPAN SPAR SPAS SPAT SPAY SPEC SPED SPEW SPIN SPIT SPOT SPRY SPUD SPUN SPUR STAB STAG STAR STAY STEM STEP STEW STIR STOP STOW STUB STUD STUN STYE SUBS SUCH SUCK SUDS SUED SUES SUET SUIT SULK SUMP SUMS SUNG SUNK SUNS SUPS SURE SURF SWAB SWAG SWAM SWAN SWAP SWAT SWAY SWIG SWIM SWUM " +
+        "TABS TACK TACO TACT TADS TAGS TAIL TAKE TALC TALE TALK TALL TAME TANG TANK TANS TAPS TARE TARN TARO TARP TARS TART TASK TAUT TAXI TEAK TEAL TEAM TEAR TEAS TECH TEEM TEEN TEES TELL TEMP TEND TENS TENT TERM TERN TEST TEXT THAN THAT THAW THEE THEM THEN THEY THIN THIS THOU THUD THUG THUS TICK TIDE TIDY TIED TIER TIES TIFF TILE TILL TILT TIME TINE TING TINS TINT TINY TIPS TIRE TOAD TOES TOFF TOFU TOGA TOGS TOIL TOLD TOLL TOMB TOME TONE TONG TONS TOOK TOOL TOOT TOPE TOPS TORE TORN TORT TOSS TOTE TOTS TOUR TOUT TOWN TOWS TOYS TRAM TRAP TRAY TREE TREK TRIM TRIO TRIP TROD TROT TROY TRUE TUBA TUBE TUBS TUCK TUFT TUGS TUNA TUNE TUNS TURF TURN TUSK TUTU TWIG TWIN TWIT TYPE TYPO " +
+        "UGLY UNDO UNIT UNTO UPON URGE URNS USED USER USES " +
+        "VAIN VALE VAMP VANE VANS VARY VASE VAST VATS VEAL VEER VEIL VEIN VEND VENT VERB VERY VEST VETO VETS VIAL VICE VIED VIES VIEW VILE VINE VISA VISE VIVA VOID VOLE VOLT VOTE VOWS " +
+        "WADE WADS WAFT WAGE WAGS WAIF WAIL WAIT WAKE WALE WALK WALL WAND WANE WANT WARD WARE WARM WARN WARP WART WARY WASH WASP WATT WAVE WAVY WAXS WAYS WEAK WEAL WEAN WEAR WEBS WEDS WEED WEEK WEEP WEFT WEIR WELD WELL WELT WEND WENT WEPT WERE WEST WETS WHAM WHAT WHEE WHEN WHET WHEW WHEY WHIM WHIP WHIR WHIT WHIZ WHOA WHOM WHOP WICK WIDE WIFE WIGS WILD WILE WILL WILT WILY WIMP WIND WINE WING WINK WINO WINS WIPE WIRE WIRY WISE WISH WISP WITH WITS WOES WOKE WOKS WOLD WOLF WOMB WONT WOOD WOOF WOOL WORD WORE WORK WORM WORN WOVE WREN WRIT " +
+        "YACK YAKS YAMS YANK YAPS YARD YARN YAWL YAWN YEAH YEAR YEAS YELL YELP YETI YEWS YOGA YOGI YOKE YOLK YORE YOUR YOWL YULE " +
+        "ZEAL ZERO ZEST ZINC ZING ZONE ZOOM " +
+        "ABOUT ABOVE ACTOR ACUTE ADMIT ADOPT ADULT AFTER AGAIN AGENT AGREE AHEAD ALARM ALBUM ALERT ALIKE ALIVE ALLOW ALONE ALONG ALTER AMONG ANGER ANGLE ANGRY APART APPLE APPLY ARENA ARGUE ARISE ARRAY ASIDE ASSET AUDIO AUDIT AVOID AWAKE AWARD AWARE " +
+        "BADGE BASIC BEACH BEGAN BEGIN BEING BELOW BENCH BILLY BIRTH BLACK BLADE BLAME BLANK BLAST BLEND BLIND BLOCK BLOOD BLOOM BLOWN BOARD BOAST BONUS BOOTH BOUND BRAIN BRAND BRAVE BREAD BREAK BREED BRICK BRIDE BRIEF BRING BROAD BROKE BROWN BRUSH BUILD BUILT BUNCH BURST BUYER " +
+        "CABIN CABLE CARRY CATCH CAUSE CHAIN CHAIR CHARM CHART CHASE CHEAP CHECK CHEER CHESS CHEST CHIEF CHILD CHINA CHOSE CIVIL CLAIM CLASS CLEAN CLEAR CLIMB CLOCK CLOSE CLOUD COACH COAST COLOR COUCH COULD COUNT COURT COVER CRACK CRAFT CRASH CRAZY CREAM CRIME CROSS CROWD CROWN CRUDE CURVE CYCLE " +
+        "DAILY DANCE DATED DEALT DEATH DEBUT DELAY DEPTH DOING DOUBT DOZEN DRAFT DRAIN DRAMA DRAWN DREAM DRESS DRILL DRINK DRIVE DROVE DYING " +
+        "EAGER EARLY EARTH EIGHT ELITE EMPTY ENEMY ENJOY ENTER ENTRY EQUAL ERROR EVENT EVERY EXACT EXIST EXTRA " +
+        "FAITH FALSE FAULT FIBER FIELD FIFTH FIFTY FIGHT FINAL FIRST FIXED FLASH FLEET FLOOR FLUID FOCUS FORCE FORTH FORTY FORUM FOUND FRAME FRANK FRAUD FRESH FRONT FRUIT FULLY FUNNY " +
+        "GIANT GIVEN GLASS GLOBE GOING GRACE GRADE GRAND GRANT GRASS GRAVE GREAT GREEN GROSS GROUP GROWN GUARD GUESS GUEST GUIDE " +
+        "HAPPY HEART HEAVY HENCE HORSE HOTEL HOUSE HUMAN " +
+        "IDEAL IMAGE INDEX INNER INPUT ISSUE " +
+        "JOINT JONES JUDGE " +
+        "KNIFE KNOCK KNOWN " +
+        "LABEL LARGE LASER LATER LAUGH LAYER LEARN LEASE LEAST LEAVE LEGAL LEVEL LIGHT LIMIT LOCAL LOOSE LOWER LUCKY LUNCH LYING " +
+        "MAGIC MAJOR MAKER MARCH MATCH MAYBE MAYOR MEANT MEDIA METAL MIGHT MINOR MINUS MIXED MODEL MONEY MONTH MORAL MOTOR MOUNT MOUSE MOUTH MOVIE MUSIC " +
+        "NEEDS NEVER NEWLY NIGHT NOISE NORTH NOTED NOVEL NURSE " +
+        "OCCUR OCEAN OFFER OFTEN ORDER OTHER OUGHT " +
+        "PAINT PANEL PAPER PARTY PEACE PETER PHASE PHONE PHOTO PIECE PILOT PITCH PLACE PLAIN PLANE PLANT PLATE POINT POUND POWER PRESS PRICE PRIDE PRIME PRINT PRIOR PRIZE PROOF PROUD PROVE " +
+        "QUEEN QUICK QUIET QUITE " +
+        "RADIO RAISE RANGE RAPID RATIO REACH READY REFER RIGHT RIVAL RIVER ROUGH ROUND ROUTE ROYAL RURAL " +
+        "SCALE SCENE SCOPE SCORE SENSE SERVE SEVEN SHALL SHAPE SHARE SHARP SHEET SHELF SHELL SHIFT SHIRT SHOCK SHOOT SHORT SHOWN SIGHT SINCE SIXTH SIXTY SIZED SKILL SLEEP SLIDE SMALL SMART SMILE SMITH SMOKE SOLID SOLVE SORRY SOUND SOUTH SPACE SPARE SPEAK SPEED SPEND SPENT SPLIT SPOKE SPORT STAFF STAGE STAKE STAND START STATE STEAM STEEL STICK STILL STOCK STONE STOOD STORE STORM STORY STRIP STUCK STUDY STUFF STYLE SUGAR SUITE SUPER SWEET " +
+        "TABLE TAKEN TASTE TAXES TEACH TEETH TEXAS THANK THEFT THEIR THEME THERE THESE THICK THING THINK THIRD THOSE THREE THREW THROW TIGHT TIMES TIRED TITLE TODAY TOPIC TOTAL TOUCH TOUGH TOWER TRACK TRADE TRAIN TREAT TREND TRIAL TRIED TRIES TRUCK TRULY TRUST TRUTH TWICE " +
+        "UNDER UNDUE UNION UNITY UNTIL UPPER UPSET URBAN USAGE USUAL " +
+        "VALID VALUE VIDEO VIRUS VISIT VITAL VOICE " +
+        "WASTE WATCH WATER WHEEL WHERE WHICH WHILE WHITE WHOLE WHOSE WOMAN WOMEN WORLD WORRY WORSE WORST WORTH WOULD WOUND WRITE WRONG WROTE " +
+        "YIELD YOUNG YOUTH " +
+        "ACTION ACTIVE ACTUAL ADVICE ADVISE AFFECT AFFORD AGENCY ALMOST ALWAYS AMOUNT ANIMAL ANNUAL ANSWER ANYONE ANYWAY APPEAL APPEAR AROUND ARRIVE ARTIST ASPECT ASSESS ASSIST ASSUME ATTACK ATTEND AUTHOR AVENUE " +
+        "BACKUP BATTLE BEAUTY BECAME BECOME BEFORE BEHALF BEHIND BELIEF BELONG BETTER BEYOND BISHOP BORDER BOTTLE BOTTOM BRANCH BREATH BRIDGE BRIGHT BROKEN BUDGET BURDEN BUREAU BUTTON " +
+        "CAMERA CAMPOS CANCEL CANCER CANNOT CARBON CAREER CASTLE CASUAL CAUGHT CENTER CENTRE CHANCE CHANGE CHARGE CHOICE CHOOSE CHOSEN CHURCH CIRCLE CLIENT CLOSED CLOSER COFFEE COLUMN COMBAT COMING COMMON COMPLY COPPER CORNER COSTLY COUNTY COUPLE COURSE COVERS CREATE CREDIT CRISIS CUSTOM " +
+        "DAMAGE DANGER DEALER DEBATE DECADE DECIDE DEFEAT DEFEND DEFINE DEGREE DEMAND DEPEND DEPUTY DESERT DESIGN DESIRE DETAIL DETECT DEVICE DIFFER DINNER DIRECT DOCTOR DOLLAR DOMAIN DOUBLE DRIVEN DRIVER DURING " +
+        "EASILY EATING EDITOR EFFECT EFFORT EIGHTH EITHER ELEVEN EMERGE EMPIRE EMPLOY ENABLE ENDING ENERGY ENGAGE ENGINE ENOUGH ENSURE ENTIRE ENTITY EQUITY ESCAPE ESTATE ETHNIC EXCEED EXCEPT EXCESS EXPAND EXPECT EXPERT EXPORT EXTEND EXTENT " +
+        "FABRIC FACING FACTOR FAILED FAIRLY FALLEN FAMILY FAMOUS FATHER FELLOW FEMALE FIGURE FILING FINGER FINISH FISCAL FLIGHT FLYING FOLLOW FORCED FOREST FORGET FORMAL FORMAT FORMER FOSTER FOUGHT FOURTH FRENCH FRIEND FUTURE " +
+        "GARDEN GATHER GENDER GERMAN GLOBAL GOLDEN GROUND GROWTH GUILTY " +
+        "HANDED HANDLE HAPPEN HARDLY HEADED HEALTH HEIGHT HELPED HIDDEN HOLDER HONEST " +
+        "IMPACT IMPORT INCOME INDEED INJURY INSIDE INTEND INTENT INVEST ISLAND ITSELF " +
+        "JERSEY JOSEPH JUNIOR " +
+        "KILLED " +
+        "LABOUR LATEST LATTER LAUNCH LAWYER LEADER LEAGUE LEAVES LEGACY LENGTH LESSON LETTER LIGHTS LIKELY LINKED LIQUID LISTEN LITTLE LIVING LOSING " +
+        "MAKING MANAGE MANNER MANUAL MARGIN MARINE MARKED MARKET MASTER MATTER MATURE MEDIUM MEMBER MEMORY MENTAL MERELY MERGER METHOD MIDDLE MILLER MINING MINUTE MIRROR MOBILE MODERN MODEST MODULE MOMENT MORRIS MOSTLY MOTHER MOTION MOVING MURDER MUSEUM MUTUAL MYSELF " +
+        "NARROW NATION NATIVE NATURE NEARBY NEARLY NIGHTS NOBODY NORMAL NOTICE NOTION NUMBER " +
+        "OBJECT OBTAIN OFFICE OFFSET ONLINE OPTION ORANGE ORIGIN OUTPUT OXFORD " +
+        "PACKED PALACE PARENT PARTLY PATENT PEOPLE PERIOD PERMIT PERSON PHRASE PICKED PLANET PLAYER PLEASE PLENTY POCKET POLICE POLICY PREFER PRETTY PRINCE PRISON PROFIT PROPER PROVEN PUBLIC PURSUE " +
+        "RAISED RANDOM RARELY RATHER RATING READER REALLY REASON RECALL RECENT RECORD REDUCE REFORM REGARD REGIME REGION RELATE RELIEF REMAIN REMOTE REMOVE REPAIR REPEAT REPLACE REPLY REPORT RESCUE RESULT RETAIL RETAIN RETURN REVEAL REVIEW REWARD RIDING RISING ROBUST RULING " +
+        "SAFETY SALARY SAMPLE SAVING SCHEME SCHOOL SCREEN SEARCH SEASON SECOND SECRET SECTOR SECURE SEEING SELECT SELLER SENIOR SERIES SERVER SETTLE SEVERE SEXUAL SHOULD SIGNAL SIGNED SILENT SILVER SIMPLE SIMPLY SINGLE SISTER SLIGHT SMOOTH SOCIAL SOLELY SOUGHT SOURCE SOVIET SPEECH SPIRIT SPOKEN SPREAD SPRING SQUARE STABLE STATUS STEADY STOLEN STRAIN STREAM STREET STRESS STRICT STRIKE STRING STRONG STRUCK STUDIO SUBMIT SUDDEN SUFFER SUMMER SUMMIT SUPPLY SURELY SURVEY SWITCH SYMBOL SYSTEM " +
+        "TAKING TALENT TARGET TAUGHT TENANT TENDER TENNIS THANKS THEORY THIRTY THOUGH THREAT THROWN TICKET TIMBER TIMING TISSUE TOWARD TRAVEL TREATY TRYING TWELVE TWENTY " +
+        "UNABLE UNIQUE UNITED UNLESS UNLIKE UPDATE USEFUL " +
+        "VALLEY VARIED VENDOR VERSUS VICTIM VISION VISUAL VOLUME " +
+        "WALKER WALLET WEALTH WEEKLY WEIGHT WHOLLY WINDOW WINNER WINTER WITHIN WONDER WORKER " +
+        "YELLOW"
+      ).split(/\s+/);
+
+      class TrieNode {
+        constructor() {
+          this.children = Object.create(null);
+          this.isWord = false;
+        }
+      }
+
+      function buildTrieSync(wordList) {
+        const root = new TrieNode();
+        const set = new Set();
+        for (let i = 0; i < wordList.length; i++) {
+          const w = wordList[i].trim().toUpperCase();
+          if (w.length < 3 || !/^[A-Z]+$/.test(w)) continue;
+          set.add(w);
+          let node = root;
+          for (let j = 0; j < w.length; j++) {
+            const ch = w[j];
+            if (!node.children[ch]) node.children[ch] = new TrieNode();
+            node = node.children[ch];
+          }
+          node.isWord = true;
+        }
+        return { root, set, count: set.size };
+      }
+
+      async function buildTrieChunked(words) {
+        const root = new TrieNode();
+        const set = new Set();
+        const CHUNK = 20000;
+        for (let i = 0; i < words.length; i++) {
+          const w = words[i].trim().toUpperCase();
+          if (w.length >= 3 && /^[A-Z]+$/.test(w)) {
+            set.add(w);
+            let node = root;
+            for (let j = 0; j < w.length; j++) {
+              const ch = w[j];
+              if (!node.children[ch]) node.children[ch] = new TrieNode();
+              node = node.children[ch];
+            }
+            node.isWord = true;
+          }
+          if (i > 0 && i % CHUNK === 0) {
+            await new Promise(r => setTimeout(r, 0));
+          }
+        }
+        return { root, set, count: set.size };
+      }
+
+      const quickDict = buildTrieSync(BUILTIN_WORDS_RAW);
+      let fullDict = null;
+      let activeDictMode = 'quick';
+      let isUpgrading = false;
+
+      let gridSize = 4;
+      let currentSeed = 0;
+      let board = [];
+      let allSolutions = new Map();
+      let foundWords = new Set();
+      let opponentData = null; // { seed, dictFlag, score, wordIndices: Set<number>, rawW }
+      let score = 0;
+      let timeLeft = 180;
+      let timerId = null;
+      let isPlaying = false;
+      let muted = false;
+
+      let isTracing = false;
+      let currentPath = [];
+      let activePointerId = null;
+
+      let audioCtx = null;
+      function playTone(freq, dur = 0.06, type = 'sine', vol = 0.08) {
+        if (muted) return;
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + dur);
+        } catch (_) {}
+      }
+
+      const boardGrid = document.getElementById('boardGrid');
+      const boardWrap = document.getElementById('boardWrap');
+      const pathLine = document.getElementById('pathLine');
+      const scoreDisplay = document.getElementById('scoreDisplay');
+      const timerDisplay = document.getElementById('timerDisplay');
+      const wordReadout = document.getElementById('wordReadout');
+      const foundCountBadge = document.getElementById('foundCountBadge');
+      const primaryBtn = document.getElementById('primaryBtn');
+      const endBtn = document.getElementById('endBtn');
+      const muteBtn = document.getElementById('muteBtn');
+      const size4Btn = document.getElementById('size4Btn');
+      const size5Btn = document.getElementById('size5Btn');
+      const seedInput = document.getElementById('seedInput');
+      const loadSeedBtn = document.getElementById('loadSeedBtn');
+      const copySeedBtn = document.getElementById('copySeedBtn');
+      const dictDot = document.getElementById('dictDot');
+      const dictLabel = document.getElementById('dictLabel');
+      const upgradeDictBtn = document.getElementById('upgradeDictBtn');
+      const resultsModal = document.getElementById('resultsModal');
+      const closeModalBtn = document.getElementById('closeModalBtn');
+      const reopenResultsBtn = document.getElementById('reopenResultsBtn');
+      const modalScore = document.getElementById('modalScore');
+      const modalFound = document.getElementById('modalFound');
+      const modalTotal = document.getElementById('modalTotal');
+      const modalSeedLabel = document.getElementById('modalSeedLabel');
+      const modalCopySeedBtn = document.getElementById('modalCopySeedBtn');
+      const topWordsList = document.getElementById('topWordsList');
+      const modalDictToggle = document.getElementById('modalDictToggle');
+      const modalShareLinkBtn = document.getElementById('modalShareLinkBtn');
+      const challengeBanner = document.getElementById('challengeBanner');
+      const challengeText = document.getElementById('challengeText');
+      const viewChallengeBtn = document.getElementById('viewChallengeBtn');
+      const dismissChallengeBtn = document.getElementById('dismissChallengeBtn');
+      const comparePanel = document.getElementById('comparePanel');
+      const compareTitle = document.getElementById('compareTitle');
+      const compareScores = document.getElementById('compareScores');
+      const compareMeta = document.getElementById('compareMeta');
+      const modalSize4Btn = document.getElementById('modalSize4Btn');
+      const modalSize5Btn = document.getElementById('modalSize5Btn');
+      const modalPlayAgainBtn = document.getElementById('modalPlayAgainBtn');
+
+      function activeDict() {
+        return (activeDictMode === 'full' && fullDict) ? fullDict : quickDict;
+      }
+
+      function scoreWord(word) {
+        const len = word.length;
+        if (len < 3) return 0;
+        if (len <= 4) return 1;
+        if (len === 5) return 2;
+        if (len === 6) return 3;
+        if (len === 7) return 5;
+        return 11;
+      }
+
+      function formatTime(sec) {
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return `${m}:${String(s).padStart(2, '0')}`;
+      }
+
+      function currentDictFlag() {
+        return (activeDictMode === 'full' && fullDict) ? 1 : 0;
+      }
+
+      function randomSeed(size = gridSize, dFlag = currentDictFlag()) {
+        const body = Math.floor(100000 + Math.random() * 900000);
+        return Number(`${size}${dFlag}${body}`);
+      }
+
+      function parseSeedMeta(rawStr) {
+        const clean = String(rawStr || '').replace(/\D+/g, '');
+        if (!clean) return null;
+        let size = gridSize;
+        let dFlag = currentDictFlag();
+        let body = parseInt(clean, 10);
+
+        if (clean.length === 8 && (clean[0] === '4' || clean[0] === '5') && (clean[1] === '0' || clean[1] === '1')) {
+          size = Number(clean[0]);
+          dFlag = Number(clean[1]);
+          body = parseInt(clean.slice(2), 10);
+        } else if (clean.length === 7 && (clean[0] === '4' || clean[0] === '5')) {
+          size = Number(clean[0]);
+          body = parseInt(clean.slice(1), 10);
+        }
+        return { size, dFlag, body, fullSeed: Number(clean) };
+      }
+
+      // Deterministic sorted solutions array (guarantees identical index mapping across devices)
+      function getSortedSolutions() {
+        return Array.from(allSolutions.entries()).sort((a, b) => {
+          const diff = b[0].length - a[0].length;
+          return diff !== 0 ? diff : a[0].localeCompare(b[0]);
+        });
+      }
+
+      // Compact bitset <-> base64url encoding for found word indices
+      function encodeWordBitset(foundSet, sortedEntries) {
+        const n = sortedEntries.length;
+        const byteLen = Math.ceil(n / 8);
+        const bytes = new Uint8Array(byteLen);
+        for (let i = 0; i < n; i++) {
+          if (foundSet.has(sortedEntries[i][0])) {
+            bytes[i >> 3] |= (1 << (i & 7));
+          }
+        }
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      function decodeWordBitset(b64url, totalWords) {
+        const indices = new Set();
+        if (!b64url) return indices;
+        try {
+          let b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+          while (b64.length % 4) b64 += '=';
+          const bin = atob(b64);
+          for (let i = 0; i < totalWords; i++) {
+            const byteIdx = i >> 3;
+            if (byteIdx >= bin.length) break;
+            if ((bin.charCodeAt(byteIdx) & (1 << (i & 7))) !== 0) {
+              indices.add(i);
+            }
+          }
+        } catch (_) {}
+        return indices;
+      }
+
+      function setGridSize(sz) {
+        gridSize = sz;
+        [size4Btn, modalSize4Btn].forEach(b => b.classList.toggle('selected', sz === 4));
+        [size5Btn, modalSize5Btn].forEach(b => b.classList.toggle('selected', sz === 5));
+        rollBoard(randomSeed(sz));
+        if (isPlaying) startRound();
+      }
+
+      function rollBoard(customSeed = null) {
+        currentSeed = (customSeed !== null && Number.isFinite(customSeed))
+          ? Math.abs(Math.floor(customSeed))
+          : randomSeed();
+        seedInput.value = String(currentSeed);
+        modalSeedLabel.textContent = `Seed #${currentSeed}`;
+
+        const meta = parseSeedMeta(currentSeed) || { size: gridSize, body: currentSeed };
+        const rng = createRng(meta.body + meta.size * 1000003);
+        const dice = (gridSize === 5 ? DICE_5 : DICE_4).slice();
+        for (let i = dice.length - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          [dice[i], dice[j]] = [dice[j], dice[i]];
+        }
+        board = dice.map(die => {
+          const ch = die[Math.floor(rng() * die.length)];
+          return ch === 'Q' ? 'Qu' : ch;
+        });
+        renderBoard();
+        solveBoard();
+        clearHighlight();
+      }
+
+      function renderBoard() {
+        boardGrid.style.gridTemplateColumns = `repeat(${gridSize}, 1fr)`;
+        boardGrid.style.gridTemplateRows = `repeat(${gridSize}, 1fr)`;
+        boardGrid.innerHTML = '';
+        const fontSize = gridSize === 5 ? 'clamp(1.05rem, 4.6vw, 1.45rem)' : 'clamp(1.35rem, 6vw, 1.9rem)';
+        board.forEach((letter, idx) => {
+          const el = document.createElement('div');
+          el.className = 'tile';
+          el.dataset.index = String(idx);
+          el.style.fontSize = fontSize;
+          el.textContent = letter;
+          boardGrid.appendChild(el);
+        });
+      }
+
+      function solveBoard() {
+        const dict = activeDict();
+        const found = new Map();
+        const n = gridSize;
+        const visited = new Uint8Array(n * n);
+        const path = [];
+
+        function dfs(r, c, node, word) {
+          const idx = r * n + c;
+          const tileText = board[idx].toUpperCase();
+          let curr = node;
+          for (let i = 0; i < tileText.length; i++) {
+            curr = curr.children[tileText[i]];
+            if (!curr) return;
+          }
+          const nextWord = word + tileText;
+          visited[idx] = 1;
+          path.push(idx);
+          if (curr.isWord && nextWord.length >= 3 && !found.has(nextWord)) {
+            found.set(nextWord, path.slice());
+          }
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+              if (dr === 0 && dc === 0) continue;
+              const nr = r + dr;
+              const nc = c + dc;
+              if (nr >= 0 && nr < n && nc >= 0 && nc < n && !visited[nr * n + nc]) {
+                dfs(nr, nc, curr, nextWord);
+              }
+            }
+          }
+          path.pop();
+          visited[idx] = 0;
+        }
+
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            dfs(r, c, dict.root, '');
+          }
+        }
+        allSolutions = found;
+      }
+
+      function updatePathLine(indices, color = 'rgba(45, 212, 191, 0.85)') {
+        if (!indices || indices.length === 0) {
+          pathLine.setAttribute('points', '');
+          return;
+        }
+        const n = gridSize;
+        const pts = indices.map(idx => {
+          const r = Math.floor(idx / n);
+          const c = idx % n;
+          const x = ((c + 0.5) / n) * 100;
+          const y = ((r + 0.5) / n) * 100;
+          return `${x.toFixed(2)},${y.toFixed(2)}`;
+        }).join(' ');
+        pathLine.setAttribute('stroke', color);
+        pathLine.setAttribute('points', pts);
+      }
+
+      function clearHighlight() {
+        const tiles = boardGrid.children;
+        for (let i = 0; i < tiles.length; i++) {
+          tiles[i].classList.remove('active', 'highlight');
+        }
+        updatePathLine([]);
+      }
+
+      function highlightPath(indices, cls = 'highlight') {
+        clearHighlight();
+        indices.forEach(idx => {
+          if (boardGrid.children[idx]) boardGrid.children[idx].classList.add(cls);
+        });
+        updatePathLine(indices, cls === 'highlight' ? 'rgba(56, 189, 248, 0.9)' : 'rgba(45, 212, 191, 0.88)');
+      }
+
+      function showReadout(text, colorClass = 'text-slate-300') {
+        wordReadout.className = `text-sm font-bold tracking-wide truncate feedback-pop ${colorClass}`;
+        wordReadout.textContent = text;
+      }
+
+      function copyCurrentSeed(btn) {
+        const txt = String(currentSeed);
+        const orig = btn.textContent;
+        const done = () => {
+          btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = orig; }, 1200);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(done).catch(() => {
+            seedInput.select();
+            document.execCommand('copy');
+            done();
+          });
+        } else {
+          seedInput.select();
+          document.execCommand('copy');
+          done();
+        }
+      }
+
+      async function ensureDictFlag(dFlag) {
+        if (dFlag === 1) {
+          if (!fullDict) {
+            showReadout('Loading 172k dict for seed...', 'text-sky-300');
+            await upgradeDictionary();
+          } else if (activeDictMode !== 'full') {
+            activeDictMode = 'full';
+            updateDictUI();
+          }
+        } else {
+          if (activeDictMode !== 'quick') {
+            activeDictMode = 'quick';
+            updateDictUI();
+          }
+        }
+      }
+
+      async function applyInputSeed(rawOverride = null) {
+        const raw = (rawOverride !== null ? String(rawOverride) : seedInput.value).replace(/\D+/g, '');
+        if (!raw) {
+          showReadout('Enter a seed #', 'text-amber-300');
+          return;
+        }
+        const meta = parseSeedMeta(raw);
+        if (!meta) return;
+        if (meta.size !== gridSize) {
+          gridSize = meta.size;
+          [size4Btn, modalSize4Btn].forEach(b => b.classList.toggle('selected', gridSize === 4));
+          [size5Btn, modalSize5Btn].forEach(b => b.classList.toggle('selected', gridSize === 5));
+        }
+        if (raw.length === 8) {
+          await ensureDictFlag(meta.dFlag);
+        }
+        seedInput.blur();
+        rollBoard(meta.fullSeed);
+        startRound();
+        const dictTag = activeDictMode === 'full' ? '172k' : 'Quick';
+        showReadout(`Loaded ${gridSize}×${gridSize} (${dictTag})`, 'text-teal-300');
+      }
+
+      function startRound() {
+        clearInterval(timerId);
+        isPlaying = true;
+        score = 0;
+        timeLeft = 180;
+        foundWords.clear();
+        scoreDisplay.textContent = '0';
+        timerDisplay.textContent = formatTime(timeLeft);
+        foundCountBadge.textContent = '0 found';
+        primaryBtn.textContent = 'New Board';
+        resultsModal.classList.add('hidden');
+        reopenResultsBtn.classList.add('hidden');
+        showReadout('Trace a word...', 'text-slate-300');
+        clearHighlight();
+
+        timerId = setInterval(() => {
+          timeLeft--;
+          timerDisplay.textContent = formatTime(Math.max(0, timeLeft));
+          if (timeLeft <= 10 && timeLeft > 0) {
+            timerDisplay.classList.add('text-rose-400');
+          } else {
+            timerDisplay.classList.remove('text-rose-400');
+          }
+          if (timeLeft <= 0) {
+            endRound();
+          }
+        }, 1000);
+      }
+
+      function endRound() {
+        clearInterval(timerId);
+        isPlaying = false;
+        isTracing = false;
+        primaryBtn.textContent = 'Play Again';
+        solveBoard();
+        populateResultsModal();
+        resultsModal.classList.remove('hidden');
+        reopenResultsBtn.classList.add('hidden');
+      }
+
+      function populateResultsModal() {
+        const sorted = getSortedSolutions();
+        modalScore.textContent = String(score);
+        modalFound.textContent = String(foundWords.size);
+        modalTotal.textContent = String(sorted.length);
+        modalSeedLabel.textContent = `Seed #${currentSeed}`;
+        modalDictToggle.textContent = activeDictMode === 'full' ? 'Dict: 172k' : 'Dict: Quick';
+
+        const oppActive = opponentData && opponentData.seed === currentSeed;
+        let oppIndices = new Set();
+        let oppScore = 0;
+        if (oppActive) {
+          oppIndices = decodeWordBitset(opponentData.rawW, sorted.length);
+          oppIndices.forEach(i => { if (sorted[i]) oppScore += scoreWord(sorted[i][0]); });
+          comparePanel.classList.remove('hidden');
+          compareTitle.textContent = 'Head-to-Head';
+          compareScores.textContent = `You ${score} — ${oppScore} Them`;
+          const bothCount = Array.from(oppIndices).filter(i => sorted[i] && foundWords.has(sorted[i][0])).length;
+          compareMeta.textContent = `They found ${oppIndices.size} word${oppIndices.size === 1 ? '' : 's'} (${bothCount} shared with you).`;
+        } else {
+          comparePanel.classList.add('hidden');
+        }
+
+        // Show top 10 longest words, plus any words opponent found if comparing
+        const displayIndices = new Set();
+        for (let i = 0; i < Math.min(10, sorted.length); i++) displayIndices.add(i);
+        if (oppActive) oppIndices.forEach(i => { if (i < sorted.length) displayIndices.add(i); });
+        const orderedDisplay = Array.from(displayIndices).sort((a, b) => a - b);
+
+        topWordsList.innerHTML = '';
+        if (orderedDisplay.length === 0) {
+          topWordsList.innerHTML = '<div class="text-center text-xs text-slate-400 py-6">No words found in current dictionary.</div>';
+          return;
+        }
+        orderedDisplay.forEach((solIdx, rank) => {
+          const [word, path] = sorted[solIdx];
+          const pts = scoreWord(word);
+          const wasFound = foundWords.has(word);
+          const oppFound = oppActive && oppIndices.has(solIdx);
+          const badges = [];
+          if (wasFound && oppFound) badges.push('<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-400/20 text-emerald-300">BOTH</span>');
+          else if (wasFound) badges.push('<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-400/20 text-teal-300">YOU</span>');
+          else if (oppFound) badges.push('<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-300">THEM</span>');
+
+          const btn = document.createElement('button');
+          btn.className = `w-full flex items-center justify-between px-3 py-2 rounded-xl border text-left transition active:scale-[0.99] ${
+            wasFound
+              ? 'bg-teal-500/15 border-teal-400/40 text-teal-100'
+              : oppFound
+                ? 'bg-sky-500/15 border-sky-400/40 text-sky-100'
+                : 'bg-slate-900/80 border-slate-800 text-slate-100'
+          }`;
+          btn.innerHTML = `
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-5 text-xs font-bold text-slate-400 tabular-nums">${rank + 1}.</span>
+              <span class="font-extrabold tracking-wide text-sm truncate">${word}</span>
+              ${badges.join('')}
+            </div>
+            <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-800 text-sky-300 shrink-0 tabular-nums">+${pts}</span>
+          `;
+          btn.addEventListener('click', () => {
+            resultsModal.classList.add('hidden');
+            reopenResultsBtn.classList.remove('hidden');
+            highlightPath(path, 'highlight');
+            showReadout(`${word} (+${pts})`, 'text-sky-300');
+          });
+          topWordsList.appendChild(btn);
+        });
+      }
+
+      function shareChallengeLink() {
+        const sorted = getSortedSolutions();
+        const bitset = encodeWordBitset(foundWords, sorted);
+        const base = window.location.origin + window.location.pathname;
+        const url = `${base}?s=${currentSeed}&w=${bitset}`;
+        const orig = modalShareLinkBtn.textContent;
+        const done = () => {
+          modalShareLinkBtn.textContent = 'Link Copied!';
+          setTimeout(() => { modalShareLinkBtn.textContent = orig; }, 1400);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(done).catch(() => {
+            prompt('Copy challenge link:', url);
+          });
+        } else {
+          prompt('Copy challenge link:', url);
+        }
+      }
+
+      function getTileAtPoint(clientX, clientY) {
+        const el = document.elementFromPoint(clientX, clientY);
+        if (!el) return null;
+        const tile = el.closest('.tile');
+        if (!tile) return null;
+        const rect = tile.getBoundingClientRect();
+        const padX = rect.width * 0.08;
+        const padY = rect.height * 0.08;
+        if (
+          clientX >= rect.left - padX &&
+          clientX <= rect.right + padX &&
+          clientY >= rect.top - padY &&
+          clientY <= rect.bottom + padY
+        ) {
+          return parseInt(tile.dataset.index, 10);
+        }
+        return null;
+      }
+
+      function isAdjacent(a, b) {
+        const r1 = Math.floor(a / gridSize), c1 = a % gridSize;
+        const r2 = Math.floor(b / gridSize), c2 = b % gridSize;
+        return Math.abs(r1 - r2) <= 1 && Math.abs(c1 - c2) <= 1 && a !== b;
+      }
+
+      function currentWordFromPath() {
+        return currentPath.map(i => board[i].toUpperCase()).join('');
+      }
+
+      boardWrap.addEventListener('pointerdown', e => {
+        if (!isPlaying) return;
+        const idx = getTileAtPoint(e.clientX, e.clientY);
+        if (idx === null) return;
+        e.preventDefault();
+        activePointerId = e.pointerId;
+        boardWrap.setPointerCapture(e.pointerId);
+        isTracing = true;
+        currentPath = [idx];
+        highlightPath(currentPath, 'active');
+        showReadout(currentWordFromPath(), 'text-teal-300');
+        playTone(420, 0.04, 'sine', 0.05);
+      });
+
+      boardWrap.addEventListener('pointermove', e => {
+        if (!isTracing || e.pointerId !== activePointerId) return;
+        const idx = getTileAtPoint(e.clientX, e.clientY);
+        if (idx === null) return;
+        const last = currentPath[currentPath.length - 1];
+        if (idx === last) return;
+
+        if (currentPath.length >= 2 && idx === currentPath[currentPath.length - 2]) {
+          currentPath.pop();
+          highlightPath(currentPath, 'active');
+          showReadout(currentWordFromPath(), 'text-teal-300');
+          playTone(340, 0.04, 'sine', 0.04);
+          return;
+        }
+
+        if (!currentPath.includes(idx) && isAdjacent(last, idx)) {
+          currentPath.push(idx);
+          highlightPath(currentPath, 'active');
+          showReadout(currentWordFromPath(), 'text-teal-300');
+          playTone(420 + currentPath.length * 35, 0.045, 'sine', 0.05);
+        }
+      });
+
+      function finishTrace() {
+        if (!isTracing) return;
+        isTracing = false;
+        const word = currentWordFromPath();
+        clearHighlight();
+        currentPath = [];
+        activePointerId = null;
+
+        if (word.length < 3) {
+          showReadout('Need 3+ letters', 'text-slate-400');
+          return;
+        }
+        if (foundWords.has(word)) {
+          showReadout(`${word} — already found`, 'text-amber-300');
+          playTone(240, 0.08, 'triangle', 0.06);
+          return;
+        }
+        if (activeDict().set.has(word)) {
+          const pts = scoreWord(word);
+          foundWords.add(word);
+          score += pts;
+          scoreDisplay.textContent = String(score);
+          foundCountBadge.textContent = `${foundWords.size} found`;
+          showReadout(`+${pts}  ${word}`, 'text-teal-400');
+          playTone(660, 0.09, 'sine', 0.09);
+        } else {
+          showReadout(`${word} — not in dict`, 'text-rose-400');
+          playTone(190, 0.1, 'sawtooth', 0.05);
+        }
+      }
+
+      boardWrap.addEventListener('pointerup', finishTrace);
+      boardWrap.addEventListener('pointercancel', finishTrace);
+
+      async function upgradeDictionary() {
+        if (fullDict) {
+          activeDictMode = activeDictMode === 'full' ? 'quick' : 'full';
+          updateDictUI();
+          solveBoard();
+          if (!resultsModal.classList.contains('hidden')) populateResultsModal();
+          return;
+        }
+        if (isUpgrading) return;
+        isUpgrading = true;
+        upgradeDictBtn.textContent = 'Loading...';
+        upgradeDictBtn.disabled = true;
+
+        const sources = [
+          'https://cdn.jsdelivr.net/gh/dolph/dictionary@master/enable1.txt',
+          'https://raw.githubusercontent.com/dolph/dictionary/master/enable1.txt'
+        ];
+        let text = null;
+        for (const url of sources) {
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 4500);
+            const res = await fetch(url, { signal: ctrl.signal });
+            clearTimeout(t);
+            if (res.ok) {
+              text = await res.text();
+              break;
+            }
+          } catch (_) {}
+        }
+
+        if (text) {
+          const lines = text.split(/\r?\n/);
+          fullDict = await buildTrieChunked(lines);
+          activeDictMode = 'full';
+          solveBoard();
+          if (!resultsModal.classList.contains('hidden')) populateResultsModal();
+          showReadout('172k dictionary ready!', 'text-teal-300');
+        } else {
+          showReadout('Offline — using built-in dict', 'text-amber-300');
+        }
+        isUpgrading = false;
+        upgradeDictBtn.disabled = false;
+        updateDictUI();
+      }
+
+      function updateDictUI() {
+        if (activeDictMode === 'full' && fullDict) {
+          dictDot.className = 'w-2 h-2 rounded-full bg-sky-400 shrink-0';
+          dictLabel.textContent = `${Math.round(fullDict.count / 1000)}k Dict`;
+          upgradeDictBtn.textContent = 'Switch Quick';
+        } else {
+          dictDot.className = 'w-2 h-2 rounded-full bg-teal-400 shrink-0';
+          dictLabel.textContent = 'Built-in';
+          upgradeDictBtn.textContent = fullDict ? 'Use 172k' : '172k Dict';
+        }
+        modalDictToggle.textContent = activeDictMode === 'full' ? 'Dict: 172k' : 'Dict: Quick';
+      }
+
+      primaryBtn.addEventListener('click', () => {
+        rollBoard(randomSeed());
+        startRound();
+      });
+      endBtn.addEventListener('click', () => {
+        if (isPlaying) endRound();
+        else {
+          populateResultsModal();
+          resultsModal.classList.remove('hidden');
+        }
+      });
+      muteBtn.addEventListener('click', () => {
+        muted = !muted;
+        muteBtn.textContent = muted ? '🔇' : '🔊';
+      });
+      size4Btn.addEventListener('click', () => setGridSize(4));
+      size5Btn.addEventListener('click', () => setGridSize(5));
+      modalSize4Btn.addEventListener('click', () => setGridSize(4));
+      modalSize5Btn.addEventListener('click', () => setGridSize(5));
+      loadSeedBtn.addEventListener('click', applyInputSeed);
+      seedInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') applyInputSeed();
+      });
+      copySeedBtn.addEventListener('click', () => copyCurrentSeed(copySeedBtn));
+      modalCopySeedBtn.addEventListener('click', () => copyCurrentSeed(modalCopySeedBtn));
+      modalShareLinkBtn.addEventListener('click', shareChallengeLink);
+      viewChallengeBtn.addEventListener('click', () => {
+        populateResultsModal();
+        resultsModal.classList.remove('hidden');
+      });
+      dismissChallengeBtn.addEventListener('click', () => {
+        challengeBanner.classList.add('hidden');
+      });
+      upgradeDictBtn.addEventListener('click', upgradeDictionary);
+      modalDictToggle.addEventListener('click', upgradeDictionary);
+      closeModalBtn.addEventListener('click', () => {
+        resultsModal.classList.add('hidden');
+        reopenResultsBtn.classList.remove('hidden');
+      });
+      reopenResultsBtn.addEventListener('click', () => {
+        resultsModal.classList.remove('hidden');
+        reopenResultsBtn.classList.add('hidden');
+      });
+      modalPlayAgainBtn.addEventListener('click', () => {
+        rollBoard(randomSeed());
+        startRound();
+      });
+
+      async function bootFromUrl() {
+        const params = new URLSearchParams(window.location.search);
+        const sParam = params.get('s');
+        const wParam = params.get('w');
+        if (sParam) {
+          const meta = parseSeedMeta(sParam);
+          if (meta) {
+            opponentData = { seed: meta.fullSeed, dictFlag: meta.dFlag, rawW: wParam || '' };
+            await applyInputSeed(String(meta.fullSeed));
+            const sorted = getSortedSolutions();
+            const oppIndices = decodeWordBitset(opponentData.rawW, sorted.length);
+            let oppPts = 0;
+            oppIndices.forEach(i => { if (sorted[i]) oppPts += scoreWord(sorted[i][0]); });
+            challengeText.textContent = `Challenge: beat ${oppPts} pts (${oppIndices.size} words)`;
+            challengeBanner.classList.remove('hidden');
+            return;
+          }
+        }
+        rollBoard(randomSeed());
+        updateDictUI();
+      }
+      bootFromUrl();
+    })();
+  </script>
+</body>
+</html>
